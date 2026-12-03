@@ -50,6 +50,14 @@ label{font-size:.9rem;color:var(--mut);display:block;margin:10px 0 4px}
 .chip button{width:auto;padding:4px 10px;font-size:.85rem}
 dialog{border:0;border-radius:16px;padding:24px;max-width:420px;width:calc(100% - 32px);background:var(--card);color:var(--tx);text-align:center}
 dialog::backdrop{background:rgba(0,0,0,.5)}
+#viewer{max-width:none;width:85vw;height:85vh;padding:12px;text-align:center}
+#viewer[open]{display:flex;flex-direction:column;gap:10px}
+#viewer .vbox{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:var(--bg);border-radius:10px;overflow:hidden}
+#viewer img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+#viewer .vbar{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+#viewer .vbar button{width:auto;min-width:110px}
+#viewer .vt{font-weight:700}
+.th img{cursor:zoom-in}
 dialog .big{font-size:2.6rem}
 dialog h2{font-size:1.15rem;margin:8px 0}
 </style>
@@ -112,6 +120,16 @@ dialog h2{font-size:1.15rem;margin:8px 0}
   <h2 id="dlgTxt"></h2>
   <div class="msg" id="dlgSub" style="margin-bottom:14px"></div>
   <button id="dlgOk">ตกลง</button>
+</dialog>
+
+<dialog id="viewer">
+  <div class="vt" id="vTitle"></div>
+  <div class="vbox"><img id="vImg" alt=""></div>
+  <div class="vbar">
+    <button class="sec" id="vL">⟲ หมุนซ้าย</button>
+    <button class="sec" id="vR">หมุนขวา ⟳</button>
+    <button id="vClose">ปิด</button>
+  </div>
 </dialog>
 
 <dialog id="dlg2">
@@ -217,7 +235,7 @@ function render(){
   $("thumbs").innerHTML="";
   items.forEach((it,k)=>{
     const d=document.createElement("div");d.className="th";
-    const im=new Image();im.src=it.url;
+    const im=new Image();im.src=it.url;im.title="คลิกเพื่อดูภาพใหญ่";im.onclick=()=>openViewer(k);
     const sp=document.createElement("span");sp.textContent="ภาพที่ "+(k+1)+(it.kind==="pdf"?" (PDF)":"");
     const b=document.createElement("button");b.textContent="✕";b.title="ลบ";
     b.onclick=()=>{items.splice(k,1);render();};
@@ -246,11 +264,29 @@ $("file").addEventListener("change",async e=>{
   const f=e.target.files[0];e.target.value="";if(!f)return;
   const st=$("status");st.className="msg";st.textContent="กำลังประมวลผล…";
   try{
-    items.push(await fromFile(f));
+    {const it=await fromFile(f);it.o={url:it.url,w:it.w,h:it.h};it.rot=0;items.push(it);}
     st.className="msg ok";st.textContent="✓ เพิ่มภาพแล้ว";
     render();
   }catch(err){st.className="msg err";st.textContent="ผิดพลาด: "+(err.message||"อ่านไฟล์ไม่ได้");}
 });
+
+/* ---------- ดูภาพใหญ่ / หมุนภาพ ---------- */
+let vk=-1;
+async function rotateItem(it,dir){
+  it.rot=((it.rot||0)+dir+4)%4;
+  if(!it.rot){it.url=it.o.url;it.w=it.o.w;it.h=it.o.h;return;}
+  const im=await loadImg(it.o.url),odd=it.rot%2,W=odd?it.o.h:it.o.w,H=odd?it.o.w:it.o.h;
+  const c=document.createElement("canvas");c.width=W;c.height=H;const x=c.getContext("2d");
+  x.fillStyle="#fff";x.fillRect(0,0,W,H);x.translate(W/2,H/2);x.rotate(it.rot*Math.PI/2);
+  x.drawImage(im,-it.o.w/2,-it.o.h/2,it.o.w,it.o.h);
+  it.url=c.toDataURL("image/jpeg",.9);it.w=W;it.h=H;
+}
+function openViewer(k){vk=k;$("vImg").src=items[k].url;$("vTitle").textContent="ภาพที่ "+(k+1)+(items[k].kind==="pdf"?" (PDF)":"");$("viewer").showModal();}
+async function vRot(d){if(vk<0||!items[vk])return;const a=$("vL"),b=$("vR");a.disabled=b.disabled=true;
+  try{await rotateItem(items[vk],d);$("vImg").src=items[vk].url;render();}finally{a.disabled=b.disabled=false;}}
+$("vL").onclick=()=>vRot(-1);$("vR").onclick=()=>vRot(1);
+$("vClose").onclick=()=>$("viewer").close();
+$("viewer").addEventListener("click",e=>{if(e.target===$("viewer"))$("viewer").close();});
 
 /* ---------- สรุป / ชื่อไฟล์ ---------- */
 const fileName=()=>("รายงานส่งมอบ "+sel.agency).replace(/[\\/:*?"<>|]/g,"-")+".pdf";
